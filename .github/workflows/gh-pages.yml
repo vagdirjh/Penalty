@@ -1,0 +1,72 @@
+name: Deploy GitHub Pages (Next.js export)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci --prefix backend || true
+          npm ci --prefix frontend
+
+      - name: Compute NEXT_BASE_PATH for GitHub Pages
+        id: basepath
+        run: |
+          REPO_NAME="${GITHUB_REPOSITORY#*/}"
+          ACTOR_LOWER="${GITHUB_ACTOR,,}"
+          USER_SITE="${ACTOR_LOWER}.github.io"
+          if [ "${REPO_NAME,,}" = "${USER_SITE}" ]; then
+            echo "NEXT_BASE_PATH=" >> $GITHUB_ENV
+          else
+            echo "NEXT_BASE_PATH=/${REPO_NAME}" >> $GITHUB_ENV
+          fi
+
+      - name: Build (Next.js export)
+        run: |
+          npm run build --prefix frontend
+          # Next.js 15 export outputs to out/ when output: 'export'
+        env:
+          NEXT_BASE_PATH: ${{ env.NEXT_BASE_PATH }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_ACTOR: ${{ github.actor }}
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: frontend/out
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+
